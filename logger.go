@@ -16,6 +16,8 @@ type Params struct {
 	// error field; a line with none is not asked about. True writes the line at
 	// info level instead, for failures the application does not count as its own.
 	DowngradeError func(ctx context.Context, err error) bool
+	// ScopeKeys is optional and names the keys a closing line takes from its scope; nil takes every key.
+	ScopeKeys func(key string) bool
 }
 
 // New creates a new Logger backed by zap.
@@ -53,6 +55,7 @@ func WithAttrs(ctx context.Context, fields ...Field) context.Context {
 	merged := make([]Field, len(existing), len(existing)+len(fields))
 	copy(merged, existing)
 	merged = append(merged, fields...)
+	recordInScope(ctx, fields)
 	return context.WithValue(ctx, attrsKey{}, merged)
 }
 

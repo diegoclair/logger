@@ -159,16 +159,41 @@ log := logger.New(logger.Params{
 
 The logger knows nothing about what the function decides. Left nil, `Error` compares one pointer and pays nothing else.
 
+### 6. Carry what the work resolved onto the line written after it (optional)
+
+A middleware writes its request line after the handler returns, from a context that never sees the attributes the
+handler added below it. Open a scope at the entry and mark the closing line's context:
+
+```go
+ctx := logger.WithScope(r.Context())
+next.ServeHTTP(w, r.WithContext(ctx))   // a service calls logger.WithAttrs(ctx, logger.Attr("order_id", id))
+log.Info(logger.ClosingScope(ctx), "request", logger.Attr("status", status)) // carries order_id
+```
+
+- `WithAttrs` records into the nearest scope only, so a scope opened per call keeps two calls of one request apart.
+- Only scalar values are recorded (strings, numbers, bools); a key recorded with two different values is left out,
+  since the work was about neither.
+- Only a line logged with `ClosingScope` reads the scope; inner lines never borrow what another branch resolved.
+- `Params.ScopeKeys` names the keys a closing line takes; nil takes every key.
+
+### One value per key
+
+A key a line receives from several sources is written once, and the later source wins: what a scope resolved, then
+the call's own fields, then the context's attributes from outer to inner, then `ContextExtractor`, then `AppName` and
+the host. A scope's value never replaces anything the line already says.
+
 ## Architecture
 
 ```
 logger
 ├── Logger      interface (Info, Debug, Warn, Error, Fatal, Critical, Print, Printf)
-├── Params      configuration (AppName, DebugLevel, ContextExtractor, DowngradeError)
+├── Params      configuration (AppName, DebugLevel, ContextExtractor, DowngradeError, ScopeKeys)
 ├── Field       structured log field (created via Attr or Err)
 ├── Attr()      single field constructor — type switch dispatches to typed zap fields
 ├── Err()       error field constructor (key = "error")
-├── WithAttrs() adds fields to context (immutable, accumulates)
+├── WithAttrs() adds fields to context (immutable, accumulates) and records them into the nearest scope
+├── WithScope() opens a scope at the entry of a unit of work
+├── ClosingScope() marks the context of the line written after that work returns
 ├── New()       creates a zap-backed logger with colored JSON output (stdout + stderr)
 └── NewNoop()   creates a no-op logger for tests
 ```

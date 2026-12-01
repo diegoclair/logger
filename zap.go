@@ -112,12 +112,17 @@ func normalizeLevel(level zapcore.Level) (zapcore.Level, zap.Field) {
 func (l *loggerImpl) log(ctx context.Context, level zapcore.Level, msg string, fields ...Field) {
 	level, marker := normalizeLevel(level)
 
+	scopeFields := resolvedInScope(ctx, l.params.ScopeKeys)
 	ctxFields := attrsFromContext(ctx)
 	extractedFields := l.params.ContextExtractor(ctx)
 	defaultFields := l.formatter.getDefaultFields()
 
-	allFields := make([]zap.Field, 0, len(fields)+len(ctxFields)+len(extractedFields)+len(defaultFields)+1)
+	allFields := make([]zap.Field, 0, len(scopeFields)+len(fields)+len(ctxFields)+len(extractedFields)+len(defaultFields)+1)
 
+	// The formatter keeps the last value of a repeated key, so what a scope resolved yields to all the rest.
+	for _, f := range scopeFields {
+		allFields = append(allFields, f.toZapField())
+	}
 	for _, f := range fields {
 		allFields = append(allFields, f.toZapField())
 	}
