@@ -176,10 +176,31 @@ log.Info(logger.ClosingScope(ctx), "request", logger.Attr("status", status)) // 
 - Only a line logged with `ClosingScope` reads the scope; inner lines never borrow what another branch resolved.
 - `Params.ScopeKeys` names the keys a closing line takes; nil takes every key.
 
+### 7. Write what an error carries on every line that logs it (optional)
+
+`ErrorFields` is asked about every error field a call hands in (`Err`, or `Attr` with an error value), and the fields
+it answers join that line. The answer an error carries from a third party reaches the log whichever layer logs it,
+without anyone copying it into fields by hand:
+
+```go
+log := logger.New(logger.Params{
+    AppName: "my-service",
+    ErrorFields: func(err error) []logger.Field {
+        var refused *VendorRefusal
+        if !errors.As(err, &refused) {
+            return nil
+        }
+        return []logger.Field{logger.Attr("vendor_code", refused.Code)}
+    },
+})
+```
+
+Left nil, nothing is asked. The fields join right after the call's own, so the context's attributes win a repeated key.
+
 ### One value per key
 
 A key a line receives from several sources is written once, and the later source wins: what a scope resolved, then
-the call's own fields, then the context's attributes from outer to inner, then `ContextExtractor`, then `AppName` and
+the call's own fields, then what `ErrorFields` answered, then the context's attributes from outer to inner, then `ContextExtractor`, then `AppName` and
 the host. A scope's value never replaces anything the line already says.
 
 ## Architecture
@@ -187,7 +208,7 @@ the host. A scope's value never replaces anything the line already says.
 ```
 logger
 ├── Logger      interface (Info, Debug, Warn, Error, Fatal, Critical, Print, Printf)
-├── Params      configuration (AppName, DebugLevel, ContextExtractor, DowngradeError, ScopeKeys)
+├── Params      configuration (AppName, DebugLevel, ContextExtractor, DowngradeError, ScopeKeys, ErrorFields)
 ├── Field       structured log field (created via Attr or Err)
 ├── Attr()      single field constructor — type switch dispatches to typed zap fields
 ├── Err()       error field constructor (key = "error")

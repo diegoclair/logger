@@ -113,17 +113,22 @@ func (l *loggerImpl) log(ctx context.Context, level zapcore.Level, msg string, f
 	level, marker := normalizeLevel(level)
 
 	scopeFields := resolvedInScope(ctx, l.params.ScopeKeys)
+	errorFields := l.askErrorFields(fields)
 	ctxFields := attrsFromContext(ctx)
 	extractedFields := l.params.ContextExtractor(ctx)
 	defaultFields := l.formatter.getDefaultFields()
 
-	allFields := make([]zap.Field, 0, len(scopeFields)+len(fields)+len(ctxFields)+len(extractedFields)+len(defaultFields)+1)
+	allFields := make([]zap.Field, 0, len(scopeFields)+len(fields)+len(errorFields)+len(ctxFields)+
+		len(extractedFields)+len(defaultFields)+1)
 
 	// The formatter keeps the last value of a repeated key, so what a scope resolved yields to all the rest.
 	for _, f := range scopeFields {
 		allFields = append(allFields, f.toZapField())
 	}
 	for _, f := range fields {
+		allFields = append(allFields, f.toZapField())
+	}
+	for _, f := range errorFields {
 		allFields = append(allFields, f.toZapField())
 	}
 	for _, f := range ctxFields {
@@ -136,6 +141,19 @@ func (l *loggerImpl) log(ctx context.Context, level zapcore.Level, msg string, f
 	allFields = append(allFields, marker)
 
 	l.logger.Log(level, msg, allFields...)
+}
+
+func (l *loggerImpl) askErrorFields(fields []Field) []Field {
+	if l.params.ErrorFields == nil {
+		return nil
+	}
+	var answered []Field
+	for _, f := range fields {
+		if err, isError := f.zf.Interface.(error); f.zf.Type == zapcore.ErrorType && isError {
+			answered = append(answered, l.params.ErrorFields(err)...)
+		}
+	}
+	return answered
 }
 
 func (l *loggerImpl) Info(ctx context.Context, msg string, fields ...Field) {

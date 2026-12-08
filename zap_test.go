@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -756,5 +757,63 @@ func TestErrorLevelCostsNoAllocationWithOrWithoutTheFunction(t *testing.T) {
 		if allocs != 0 {
 			t.Errorf("%s the function: %v allocations", name, allocs)
 		}
+	}
+}
+
+type vendorAnswerError struct{ code string }
+
+func (e vendorAnswerError) Error() string { return "vendor refused: " + e.code }
+
+func vendorCode(err error) []Field {
+	var answer vendorAnswerError
+	if !errors.As(err, &answer) {
+		return nil
+	}
+	return []Field{Attr("vendor_code", answer.code)}
+}
+
+func TestErrorFieldsWritesWhatAnErrorCarriesOnItsLine(t *testing.T) {
+	var buf bytes.Buffer
+	l := newTestLogger(&buf, Params{AppName: "test-app", ErrorFields: vendorCode})
+
+	l.Warn(context.Background(), "the line", Err(fmt.Errorf("charging: %w", vendorAnswerError{code: "card_declined"})))
+
+	entry := parseLogEntry(t, buf.String())
+	if entry["vendor_code"] != "card_declined" {
+		t.Errorf("the error's own field is missing: %v", entry)
+	}
+	if entry["error"] != "charging: vendor refused: card_declined" {
+		t.Errorf("the error itself changed: %v", entry["error"])
+	}
+}
+
+func TestErrorFieldsIsAskedAboutEveryErrorFieldAndNothingElse(t *testing.T) {
+	var asked []error
+	l := newTestLogger(&bytes.Buffer{}, Params{AppName: "test-app", ErrorFields: func(err error) []Field {
+		asked = append(asked, err)
+		return nil
+	}})
+	second := errors.New("a second one")
+
+	l.Info(context.Background(), "the line", Attr("order", 1), Err(errExpected), Attr("cause", second))
+
+	if len(asked) != 2 || asked[0] != errExpected || asked[1] != second {
+		t.Fatalf("expected one question per error field, got %v", asked)
+	}
+}
+
+func TestErrorFieldsAnsweringNothingLeavesTheLineAsItWas(t *testing.T) {
+	var with, without bytes.Buffer
+	newTestLogger(&with, Params{AppName: "test-app", ErrorFields: vendorCode}).
+		Error(context.Background(), "the line", Err(errExpected))
+	newTestLogger(&without, Params{AppName: "test-app"}).Error(context.Background(), "the line", Err(errExpected))
+
+	got, want := parseLogEntry(t, with.String()), parseLogEntry(t, without.String())
+	for _, varies := range []string{"time", "file"} {
+		delete(got, varies)
+		delete(want, varies)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("an error carrying nothing changed the line: %v != %v", got, want)
 	}
 }

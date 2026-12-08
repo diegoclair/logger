@@ -18,6 +18,9 @@ type Params struct {
 	DowngradeError func(ctx context.Context, err error) bool
 	// ScopeKeys is optional and names the keys a closing line takes from its scope; nil takes every key.
 	ScopeKeys func(key string) bool
+	// ErrorFields is optional and asked about every error field a call hands in; what it answers is written on the
+	// same line, so a fact an error carries reaches the log whichever layer logs it.
+	ErrorFields func(err error) []Field
 }
 
 // New creates a new Logger backed by zap.
