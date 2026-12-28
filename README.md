@@ -197,6 +197,26 @@ log := logger.New(logger.Params{
 
 Left nil, nothing is asked. The fields join right after the call's own, so the context's attributes win a repeated key.
 
+### 8. Hear of every line written at error level (optional)
+
+`OnError` is handed the line after it is written, with its level already settled: one `DowngradeError` moved to info is
+never handed. `Attr` answers what the written line shows under a key, whichever source it came from:
+
+```go
+log := logger.New(logger.Params{
+    AppName: "my-service",
+    OnError: func(ctx context.Context, line logger.ErrorLine) {
+        job, _ := line.Attr("job")
+        select {
+        case failures <- failure{Message: line.Message, Err: line.Err, Job: job}:
+        default:
+        }
+    },
+})
+```
+
+It runs on the goroutine that logged, so it hands the line over and returns.
+
 ### One value per key
 
 A key a line receives from several sources is written once, and the later source wins: what a scope resolved, then
@@ -208,7 +228,8 @@ the host. A scope's value never replaces anything the line already says.
 ```
 logger
 ├── Logger      interface (Info, Debug, Warn, Error, Fatal, Critical, Print, Printf)
-├── Params      configuration (AppName, DebugLevel, ContextExtractor, DowngradeError, ScopeKeys, ErrorFields)
+├── Params      configuration (AppName, DebugLevel, ContextExtractor, DowngradeError, ScopeKeys, ErrorFields, OnError)
+├── ErrorLine   a line written at error level, as OnError receives it
 ├── Field       structured log field (created via Attr or Err)
 ├── Attr()      single field constructor — type switch dispatches to typed zap fields
 ├── Err()       error field constructor (key = "error")

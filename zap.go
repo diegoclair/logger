@@ -141,6 +141,10 @@ func (l *loggerImpl) log(ctx context.Context, level zapcore.Level, msg string, f
 	allFields = append(allFields, marker)
 
 	l.logger.Log(level, msg, allFields...)
+
+	if l.params.OnError != nil && level == zapcore.ErrorLevel {
+		l.params.OnError(ctx, ErrorLine{Message: msg, Err: findFirstError(fields), fields: allFields})
+	}
 }
 
 func (l *loggerImpl) askErrorFields(fields []Field) []Field {
@@ -176,15 +180,8 @@ func (l *loggerImpl) resolveErrorLevel(ctx context.Context, fields []Field) zapc
 	if l.params.DowngradeError == nil {
 		return zapcore.ErrorLevel
 	}
-	for _, f := range fields {
-		err, isError := f.zf.Interface.(error)
-		if f.zf.Type != zapcore.ErrorType || !isError {
-			continue
-		}
-		if l.params.DowngradeError(ctx, err) {
-			return zapcore.InfoLevel
-		}
-		return zapcore.ErrorLevel
+	if err := findFirstError(fields); err != nil && l.params.DowngradeError(ctx, err) {
+		return zapcore.InfoLevel
 	}
 	return zapcore.ErrorLevel
 }

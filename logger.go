@@ -21,6 +21,9 @@ type Params struct {
 	// ErrorFields is optional and asked about every error field a call hands in; what it answers is written on the
 	// same line, so a fact an error carries reaches the log whichever layer logs it.
 	ErrorFields func(err error) []Field
+	// OnError is optional and handed every line that ends at error level, after it is written, so a line
+	// DowngradeError moved is never handed. It runs on the caller's goroutine, so it must not block.
+	OnError func(ctx context.Context, line ErrorLine)
 }
 
 // New creates a new Logger backed by zap.
